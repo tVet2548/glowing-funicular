@@ -1,3 +1,8 @@
+# v2.4.1
+- Fixed: **video with no sound on some phones** (seen: Redmi, Android 15, a 560 MB render). `mixVideoRaw` / `mixVideoAudio` wrote the whole video first and the audio after it, so every audio packet sat at the very end of the mp4, hundreds of MB away from its picture. The file was valid (the same data played with sound where the player copes) but many Android players give up on a track that far away and play it silent. Audio is now encoded in step with the video packets, so the two are interleaved in time order like the ffmpeg command line does it. The video stream is copied bit for bit, length and sound are unchanged
+- The `SYNC REPORT` and `sound map` log lines now come before the copy starts, so they are in the log even if the game dies during the mux
+- Test: `verify.py audio` fails a file whose audio is not interleaved with the video
+
 # v2.4.0
 - **Geode v6.0.0 / Geometry Dash 2.2091 (2.209).** `mod.json` now asks for Geode 6.0.0 and GD 2.2091. Geode v6 dropped `std::filesystem` from its API: `Mod::getSaveDir()` returns `asp::fs::Path`, so the mod converts it once (`glue::saveDir()`); the public ABI in `include/*.hpp` still uses `std::filesystem::path`, so Echo / XdBot / Eclipse keep working unchanged. `openFolder` gets an `asp::fs::Path`. Events, settings buttons, clipboard and notifications needed no change
 - **FFmpeg 9.0.3** (was 7.0): libavcodec 63, libavformat 63, libavfilter 12, libswscale 10, libswresample 7. The encoding code was moved to the new APIs where FFmpeg removed the old ones; every feature, option and test result is the same
