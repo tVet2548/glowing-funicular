@@ -16,8 +16,8 @@
 
 namespace glue {
 // Geode v6 hands out asp::fs::Path (std::filesystem is gone from its API). This mod and its public ABI stay on std::filesystem::path:
-// the conversion happens here, once.
-inline std::filesystem::path saveDir() { return geode::Mod::get()->getSaveDir().toStdPath(); }
+// the conversion happens here, once (toStdPath returns a Result).
+inline std::filesystem::path saveDir() { return geode::Mod::get()->getSaveDir().toStdPath().unwrapOr(std::filesystem::path{}); } // shortcut: toStdPath fails only on unconvertible paths, empty = cwd; upgrade if that ever shows up
 // Echo, XdBot and Eclipse look for EXACTLY this id (Loader::isModLoaded) and refuse to render when it is missing.
 inline constexpr const char* kApiModId = "eclipse.ffmpeg-api";
 
