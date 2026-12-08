@@ -2,6 +2,7 @@
 // Memory/CPU facts for the render log and the low-memory guard. /proc on Linux/Android, GlobalMemoryStatusEx on Windows,
 // sysctl + Mach on macOS; anything else reports "unknown" (-1).
 #include <algorithm>
+#include <psapi.h>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
