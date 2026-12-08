@@ -2,7 +2,6 @@
 // Memory/CPU facts for the render log and the low-memory guard. /proc on Linux/Android, GlobalMemoryStatusEx on Windows,
 // sysctl + Mach on macOS; anything else reports "unknown" (-1).
 #include <algorithm>
-#include <psapi.h>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -18,6 +17,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <psapi.h> // PROCESS_MEMORY_COUNTERS: the Windows SDK 10.0.26100 windows.h no longer pulls it in (kernel32 exports K32GetProcessMemoryInfo, no extra lib)
 #elif defined(__APPLE__)
 #include <mach/mach.h>
 #include <sys/sysctl.h>
