@@ -290,9 +290,10 @@ geode::Result<> mux(const std::filesystem::path& video, std::span<const float> s
     }
     if (int r = avformat_write_header(oc, nullptr); r < 0) return geode::Err("Could not write header to output file: " + getErrorString(r));
 
-    Packet pkt(av_packet_alloc());
+    // apkt: drainPackets unrefs the packet it is given, so the audio encoder cannot share `pkt` while a video packet is in flight.
+    Packet pkt(av_packet_alloc()), apkt(av_packet_alloc());
     Frame fr(av_frame_alloc());
-    if (!pkt || !fr) return geode::Err("Failed to allocate audio packet.");
+    if (!pkt || !apkt || !fr) return geode::Err("Failed to allocate audio packet.");
 
     // Other apps (or a cache that grows) can eat the free space while this runs: stop with a clear message, keep the video.
     auto spaceLeft = [&]() -> geode::Result<> {
@@ -301,18 +302,6 @@ geode::Result<> mux(const std::filesystem::path& video, std::span<const float> s
             return geode::Err("The storage became full while the sound was being added (" + std::to_string(*f >> 20) + " MB free). The video stays without sound.");
         return geode::Ok();
     };
-    unsigned copied = 0;
-    while (av_read_frame(in.get(), pkt.get()) >= 0) { // video: copied as is
-        if (pkt->stream_index == vIdx) {
-            if ((copied++ & 255) == 0)
-                if (auto r = spaceLeft(); r.isErr()) return r;
-            av_packet_rescale_ts(pkt.get(), inV->time_base, vs->time_base);
-            pkt->stream_index = vs->index;
-            if (int r = av_interleaved_write_frame(oc, pkt.get()); r < 0) return geode::Err("Could not write video packet: " + getErrorString(r));
-        }
-        av_packet_unref(pkt.get());
-    }
-
     fr->format = AV_SAMPLE_FMT_FLTP;
     fr->sample_rate = kRate;
     av_channel_layout_copy(&fr->ch_layout, &ec->ch_layout);
@@ -345,27 +334,49 @@ geode::Result<> mux(const std::filesystem::path& video, std::span<const float> s
     auto at = [&](int64_t i, int ch) { const int64_t src = i - shift; return src < 0 || src >= static_cast<int64_t>(srcTotal) ? 0.f : pcm[static_cast<size_t>(src) * 2 + ch]; };
     auto push = [&](AVFrame* f) -> geode::Result<> { // one frame (nullptr = flush) into the encoder, then whatever it produced into the file
         if (int r = avcodec_send_frame(ec.get(), f); r < 0) return geode::Err("Could not send audio frame to encoder: " + getErrorString(r));
-        return ffmpeg::utils::drainPackets(ec.get(), as, oc, pkt.get());
+        return ffmpeg::utils::drainPackets(ec.get(), as, oc, apkt.get());
     };
+    // Audio and video go into the file TOGETHER, in time order. Writing all video first and the audio after it (v2.0 - v2.4.0) put every audio
+    // packet at the very end of the mp4, hundreds of MB away from the video it belongs to. ffmpeg's own CLI interleaves, and so must this:
+    // Android players (MIUI, One UI, MediaPlayer on FUSE storage) give up on a track that sits that far from the picture and play it silent.
     int64_t pts = 0;
     unsigned frames = 0;
-    for (size_t pos = 0; pos < outTotal;) {
-        if ((frames++ & 63) == 0)
-            if (auto r = spaceLeft(); r.isErr()) return r;
-        const int n = static_cast<int>(std::min<size_t>(kFrame, outTotal - pos));
-        if (int r = av_frame_make_writable(fr.get()); r < 0) return geode::Err("Could not allocate audio buffer: " + getErrorString(r));
-        fr->nb_samples = n;
-        fr->pts = pts;
-        auto* l = reinterpret_cast<float*>(fr->data[0]);
-        auto* rr = reinterpret_cast<float*>(fr->data[1]);
-        for (int i = 0; i < n; ++i) { // clamp: samples past full scale clip hard inside the encoder; NaN becomes silence
-            const float a = at(static_cast<int64_t>(pos) + i, 0), b = at(static_cast<int64_t>(pos) + i, 1);
-            l[i] = std::isfinite(a) ? std::clamp(a, -1.f, 1.f) : 0.f;
-            rr[i] = std::isfinite(b) ? std::clamp(b, -1.f, 1.f) : 0.f;
+    size_t pos = 0;
+    auto pumpAudio = [&](size_t until) -> geode::Result<> { // encodes the audio up to sample `until`; SIZE_MAX = all of it
+        for (const size_t end = std::min(outTotal, until); pos < end;) {
+            if ((frames++ & 63) == 0)
+                if (auto r = spaceLeft(); r.isErr()) return r;
+            const int n = static_cast<int>(std::min<size_t>(kFrame, outTotal - pos));
+            if (int r = av_frame_make_writable(fr.get()); r < 0) return geode::Err("Could not allocate audio buffer: " + getErrorString(r));
+            fr->nb_samples = n;
+            fr->pts = pts;
+            auto* l = reinterpret_cast<float*>(fr->data[0]);
+            auto* rr = reinterpret_cast<float*>(fr->data[1]);
+            for (int i = 0; i < n; ++i) { // clamp: samples past full scale clip hard inside the encoder; NaN becomes silence
+                const float a = at(static_cast<int64_t>(pos) + i, 0), b = at(static_cast<int64_t>(pos) + i, 1);
+                l[i] = std::isfinite(a) ? std::clamp(a, -1.f, 1.f) : 0.f;
+                rr[i] = std::isfinite(b) ? std::clamp(b, -1.f, 1.f) : 0.f;
+            }
+            if (auto r = push(fr.get()); r.isErr()) return r;
+            pos += n; pts += n;
         }
-        if (auto r = push(fr.get()); r.isErr()) return r;
-        pos += n; pts += n;
+        return geode::Ok();
+    };
+    unsigned copied = 0;
+    while (av_read_frame(in.get(), pkt.get()) >= 0) { // video: copied as is, with the audio that belongs before it written first
+        if (pkt->stream_index == vIdx) {
+            if ((copied++ & 255) == 0)
+                if (auto r = spaceLeft(); r.isErr()) return r;
+            const int64_t t = pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
+            if (t > 0)
+                if (auto r = pumpAudio(static_cast<size_t>(av_rescale_q(t, inV->time_base, AVRational{1, kRate}))); r.isErr()) return r;
+            av_packet_rescale_ts(pkt.get(), inV->time_base, vs->time_base);
+            pkt->stream_index = vs->index;
+            if (int r = av_interleaved_write_frame(oc, pkt.get()); r < 0) return geode::Err("Could not write video packet: " + getErrorString(r));
+        }
+        av_packet_unref(pkt.get());
     }
+    if (auto r = pumpAudio(SIZE_MAX); r.isErr()) return r; // what is left after the last video packet
     if (auto r = push(nullptr); r.isErr()) return r; // v2.0.0 never flushed the encoder: the last frames of every render were lost
 
     if (int r = av_write_trailer(oc); r < 0) return geode::Err("Could not finalize output file: " + getErrorString(r));
