@@ -1,0 +1,171 @@
+name: Build FFmpeg API Reborn
+
+on:
+  workflow_dispatch:
+  
+
+env:
+  TAG: build-${{ github.run_number }} # N = run_number, tag dùng chung cho mọi job
+
+jobs:
+  # PC tests: same FFmpeg 9.0.3 sources, reduced to the components the tests need (a few minutes).
+  tests:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm libx264-dev libfmt-dev ffmpeg pkg-config python3-pip
+          pip install av numpy
+      - name: Build the test FFmpeg
+        run: X264_SYSTEM=1 FF_MINIMAL=1 scripts/build-ffmpeg.sh linux
+      - name: Run the tests
+        run: test/run_tests.sh
+
+  # Tạo release MỘT lần trước khi 4 job build chạy song song (tránh tranh nhau tạo tag).
+  release:
+    name: Create release
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Build #${{ github.run_number }}"
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --target "$SHA" --title "$TITLE" \
+              --notes "Branch: $REF | Commit: $SHA" --prerelease
+
+  build:
+    needs: [tests, release]
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false # one platform failing must not hide the others
+      matrix:
+        config:
+        - name: Windows
+          id: win
+          os: windows-latest
+          ffmpeg: windows
+        - name: macOS
+          id: mac
+          os: macos-latest
+          ffmpeg: macos
+        - name: Android32
+          id: android32
+          os: ubuntu-latest
+          target: Android32
+          ffmpeg: android32
+        - name: Android64
+          id: android64
+          os: ubuntu-latest
+          target: Android64
+          ffmpeg: android64
+
+    name: ${{ matrix.config.name }}
+    runs-on: ${{ matrix.config.os }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # FFmpeg + x264 are built once per recipe and cached (the first run of a platform takes a while).
+      - name: Restore FFmpeg libraries
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: third_party/ffmpeg/${{ matrix.config.ffmpeg }}
+          key: ffmpeg-${{ matrix.config.ffmpeg }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/versions.env') }}
+
+      - name: Build FFmpeg (Android)
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && startsWith(matrix.config.ffmpeg, 'android')
+        run: |
+          sudo apt-get update && sudo apt-get install -y nasm pkg-config
+          scripts/build-ffmpeg.sh ${{ matrix.config.ffmpeg }}
+
+      - name: Build FFmpeg (macOS)
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && matrix.config.ffmpeg == 'macos'
+        run: |
+          brew install nasm pkgconf
+          scripts/build-ffmpeg.sh macos
+
+      - name: Load the MSVC environment
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && matrix.config.ffmpeg == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Set up MSYS2
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && matrix.config.ffmpeg == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          path-type: inherit # keeps the MSVC compiler on PATH inside MSYS2
+          install: make nasm diffutils pkgconf git
+      - name: Build FFmpeg (Windows)
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && matrix.config.ffmpeg == 'windows'
+        shell: msys2 {0}
+        run: scripts/build-ffmpeg.sh windows
+
+      # Saved right after the FFmpeg build (not at the end of the job): a failure in "Build the mod" must not throw away an hour of FFmpeg work.
+      - name: Save FFmpeg libraries
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: third_party/ffmpeg/${{ matrix.config.ffmpeg }}
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+
+      # BẢN 1: như bình thường. combine: true -> action tự đẩy artifact "geode-build-<id>" cho job package.
+      - name: Build the mod
+        id: mod
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          combine: true
+          sdk: v6.0.0
+          target: ${{ matrix.config.target }}
+
+      # Mỗi platform up file .geode RIÊNG của mình lên release (tải riêng lẻ được ngay khi job này xong).
+      # Tên file .geode giống nhau giữa các platform nên thêm tiền tố "<id>." (win./mac./android32./android64.).
+      - name: Upload this platform to the release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUT: ${{ steps.mod.outputs.build-output }}
+          ID: ${{ matrix.config.id }}
+        run: |
+          OUT="${OUT//\\//}" # đường dẫn Windows -> dấu /
+          mkdir -p release-upload
+          for f in "$OUT"/*.geode; do
+            cp "$f" "release-upload/$ID.$(basename "$f")"
+          done
+          gh release upload "$TAG" release-upload/* --clobber
+
+  # BẢN 1: dùng action combine chính thức của geode-sdk (cần quota artifact còn trống).
+  package:
+    name: Package builds
+    runs-on: ubuntu-latest
+    needs: ['build']
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: write # up release
+      actions: write  # để combine xoá artifact tạm sau khi gộp (giải phóng quota)
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - uses: geode-sdk/build-geode-mod/combine@main
+        id: combine
+
+      - name: Upload the combined .geode to the release
+        env:
+          OUT: ${{ steps.combine.outputs.build-output }}
+        run: gh release upload "$TAG" "$OUT"/*.geode --clobber
