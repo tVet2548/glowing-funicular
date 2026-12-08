@@ -1,0 +1,289 @@
+{
+	"geode": "6.0.0",
+	"gd": {
+		"win": "*",
+		"android": "*",
+		"mac": "*"
+	},
+	"api": {
+		"include": [
+			"include/*.hpp"
+		]
+	},
+	"id": "eclipse.ffmpeg-api",
+	"name": "FFmpeg API Extended",
+	"version": "v2.4.0",
+	"developer": "Luminol",
+	"description": "Video encoding and audio muxing for recorder mods (Echo, XdBot, Eclipse...), compatible with FFmpeg API v2. Faster on weak phones, audio that plays everywhere, and a detailed render log.",
+	"tags": [
+		"utility",
+		"offline",
+		"developer",
+		"api"
+	],
+	"settings": {
+		"t-perf": {
+			"type": "title",
+			"name": "Render speed and phones"
+		},
+		"i-perf": {
+			"type": "info",
+			"description": "<cg>Auto</c> picks safe values for this device (CPU cores and free RAM). Weak phones get a small frame queue and the fastest encoder preset. Red rows are <cr>advanced</c>: wrong values can slow rendering down or crash the game."
+		},
+		"preset": {
+			"type": "string",
+			"name": "Preset",
+			"description": "A ready-made group of settings. Pick one, then press \"Apply selected preset\" below. Heavy-level-safe is for Impossible-list levels (Open Window and similar): the encoder stays small so the game keeps its RAM and CPU.",
+			"default": "Balanced",
+			"one-of": [
+				"Low-end phone",
+				"Balanced",
+				"High-end",
+				"Max quality",
+				"Heavy-level-safe"
+			]
+		},
+		"presets": {
+			"type": "button",
+			"name": "Presets",
+			"description": "Apply the selected preset, copy all your settings as JSON (to share or back up), or paste settings from JSON. A pasted text that has any mistake changes nothing. Reopen this window to see the new values.",
+			"buttons": {
+				"apply-preset": "Apply selected preset",
+				"export-settings": "Copy settings as JSON",
+				"import-settings": "Paste settings from JSON"
+			}
+		},
+		"profile": {
+			"type": "string",
+			"name": "Device profile",
+			"description": "Auto detects the device. Low-end uses a 2-frame queue, 2 scaler threads and the ultrafast preset; High-end uses more of everything.",
+			"default": "Auto",
+			"one-of": [
+				"Auto",
+				"Low-end phone",
+				"Balanced",
+				"High-end"
+			]
+		},
+		"async-encode": {
+			"type": "string",
+			"name": "Encode on a worker thread",
+			"description": "Lets the game render the next frame while the previous one is encoded. Auto = on (it is switched off by itself when free RAM is very low).",
+			"default": "Auto",
+			"one-of": [
+				"Auto",
+				"On",
+				"Off"
+			]
+		},
+		"queue-frames": {
+			"type": "int",
+			"name": "ADVANCED: Frame queue (frames)",
+			"description": "<cr>Memory use = frames x frame size</c> (a 1080p RGBA frame is 8 MB, 4K is 33 MB). Too many frames can make Android kill the game. 0 = automatic.",
+			"default": 0,
+			"min": 0,
+			"max": 16,
+			"control": {
+				"slider": true,
+				"input": true
+			}
+		},
+		"queue-memory-mb": {
+			"type": "int",
+			"name": "ADVANCED: Queue memory cap (MB)",
+			"description": "<cr>Upper limit for the frame queue.</c> The queue is shortened to fit. 0 = automatic (32 MB low-end, 96 MB balanced, 256 MB high-end).",
+			"default": 0,
+			"min": 0,
+			"max": 1024,
+			"control": {
+				"slider": true,
+				"input": true
+			}
+		},
+		"scaler-threads": {
+			"type": "int",
+			"name": "Colour conversion threads",
+			"description": "Threads used to convert the game's RGB frames for the encoder. 0 = automatic.",
+			"default": 0,
+			"min": 0,
+			"max": 16,
+			"control": {
+				"slider": true,
+				"input": true
+			}
+		},
+		"scaler-quality": {
+			"type": "string",
+			"name": "Colour conversion quality",
+			"description": "Fast is quickest, Best is slightly sharper colour edges. Auto: Fast on low-end, Normal on balanced, Best on high-end.",
+			"default": "Auto",
+			"one-of": [
+				"Auto",
+				"Fast",
+				"Normal",
+				"Best"
+			]
+		},
+		"x264-preset": {
+			"type": "string",
+			"name": "x264 speed preset",
+			"description": "Only for the libx264 encoder. Faster presets render quicker at the same bitrate with slightly lower quality. Auto: ultrafast low-end, veryfast balanced, faster high-end.",
+			"default": "Auto",
+			"one-of": [
+				"Auto",
+				"ultrafast",
+				"superfast",
+				"veryfast",
+				"faster",
+				"fast",
+				"medium",
+				"slow"
+			]
+		},
+		"color-matrix": {
+			"type": "string",
+			"name": "Video colour matrix",
+			"description": "Auto tags HD video as BT.709 and converts with it, so colours look right in every player. BT.601 reproduces the old (slightly shifted) look. If the recorder supplies its own colorspace filter, Auto leaves colours alone.",
+			"default": "Auto (BT.709 for HD)",
+			"one-of": [
+				"Auto (BT.709 for HD)",
+				"BT.601 (old look)",
+				"BT.709 (HD)"
+			]
+		},
+		"encoder-fallback": {
+			"type": "bool",
+			"name": "Fallback encoder",
+			"description": "If the chosen encoder cannot start on this device (hardware encoders often cannot), try libx264 and then mpeg4 instead of failing the render.",
+			"default": true
+		},
+		"low-memory-guard": {
+			"type": "bool",
+			"name": "Low-memory guard",
+			"description": "Shrinks the frame queue (or switches it off) when the device has very little free RAM at the start of a render.",
+			"default": true
+		},
+		"t-audio": {
+			"type": "title",
+			"name": "Audio and sync"
+		},
+		"audio-bitrate": {
+			"type": "int",
+			"name": "Audio bitrate (kbps)",
+			"description": "AAC bitrate used when audio is added to a video.",
+			"default": 128,
+			"min": 64,
+			"max": 320,
+			"control": {
+				"slider": true,
+				"input": true
+			}
+		},
+		"audio-sync": {
+			"type": "string",
+			"name": "Audio length",
+			"description": "Fit to video length stretches the audio only when it differs from the video by 120 ms or less in total, so the pitch never changes and the sound is never put more than 120 ms out. A bigger difference is reported in the log and left alone (longer audio is cut, shorter gets silence at the end). Never change speed leaves the audio untouched.",
+			"default": "Fit to video length",
+			"one-of": [
+				"Fit to video length",
+				"Never change speed"
+			]
+		},
+		"audio-offset-ms": {
+			"type": "int",
+			"name": "Audio offset (ms)",
+			"description": "Moves the audio against the video. Positive delays the audio, negative plays it earlier. If the music always comes late on one device, look at the \"sound map\" line of the render log: it says when the first sound starts. Enter that time as a negative number (music starts 10 s late = -10000).",
+			"default": 0,
+			"min": -30000,
+			"max": 30000,
+			"control": {
+				"slider": true,
+				"input": true
+			}
+		},
+		"audio-trim": {
+			"type": "bool",
+			"name": "Cut audio where the video ends",
+			"description": "If the audio is longer than the video (a whole song on a short render), the extra audio is dropped, like ffmpeg's -shortest; if it is shorter, silence is added at the end. Turn it off to keep it as it is.",
+			"default": true
+		},
+		"audio-max-stretch": {
+			"type": "int",
+			"name": "ADVANCED: Max audio stretch (%)",
+			"description": "<cr>Percentage limit of the fit. The fit never goes over 120 ms in total, whatever this says. 0 = never stretch.</c>",
+			"default": 10,
+			"min": 0,
+			"max": 100,
+			"control": {
+				"slider": true,
+				"input": true
+			}
+		},
+		"t-log": {
+			"type": "title",
+			"name": "Logs"
+		},
+		"fast-start": {
+			"type": "bool",
+			"name": "Fast start (web-friendly mp4)",
+			"description": "Puts the index of the final video in front of the data, so it starts playing at once when sent or previewed (Discord, browsers). Off by default: it rewrites the whole file, which is slow and heavy on tablets and phones with little free RAM. When on, it only runs on files up to 64 MB with at least 1 GB of free RAM, works on a copy, and never costs you the sound if it fails.",
+			"default": false
+		},
+		"render-log": {
+			"type": "bool",
+			"name": "Render log",
+			"description": "Writes one log file per render: device info first, then every step of the render, including what other mods said. The file is listed in the Geode log (look for 'Render log:').",
+			"default": true
+		},
+		"log-keep": {
+			"type": "int",
+			"name": "Render logs to keep",
+			"description": "How many render log files stay on disk. Older ones are deleted.",
+			"default": 20,
+			"min": 1,
+			"max": 200
+		},
+		"mirror-logs": {
+			"type": "string",
+			"name": "Copy other mods' log lines",
+			"description": "Recorder mods + warnings: everything from Echo/Eclipse plus warnings and errors from any mod. All mods: every line (large). Off: only this mod.",
+			"default": "Recorder mods + warnings",
+			"one-of": [
+				"Recorder mods + warnings",
+				"All mods",
+				"Off"
+			]
+		},
+		"verbose-ffmpeg-log": {
+			"type": "bool",
+			"name": "ADVANCED: Verbose FFmpeg log",
+			"description": "<cr>Slows rendering and makes very large logs.</c> Adds FFmpeg's detailed messages to the render log. Only for hunting a bug.",
+			"default": false
+		},
+		"benchmark": {
+			"type": "button",
+			"name": "Benchmark",
+			"description": "Encodes 120 synthetic 1080p frames with your current settings (about 10-60 seconds, in the background) and shows frames per second. It measures the encoder only, not the game. Not available while a render is running.",
+			"buttons": {
+				"run-benchmark": "Run benchmark"
+			}
+		},
+		"log-tools": {
+			"type": "button",
+			"name": "Render logs",
+			"description": "Open the folder with the render logs (desktop), or copy the end of the newest log to the clipboard so it can be pasted into a bug report (always works, also on Android).",
+			"buttons": {
+				"open-log-folder": "Open log folder",
+				"copy-last-log": "Copy last log"
+			}
+		},
+		"actions": {
+			"type": "button",
+			"name": "Reset",
+			"description": "Puts every setting of this mod back to its default.",
+			"buttons": {
+				"reset-defaults": "Reset all settings"
+			}
+		}
+	}
+}
